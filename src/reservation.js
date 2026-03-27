@@ -101,15 +101,7 @@ function saveReservations(storage, reservations) {
 }
 
 export function cancelReservation(reservationId, requestDate, storage) {
-  let reservations;
-
-  try {
-    const raw = storage.getItem("reservations");
-    reservations = raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    throw new ServiceError("LocalStorage is unavailable", e);
-  }
-
+  const reservations = loadReservations(storage);
   const reservation = reservations.find(
     (currentReservation) => currentReservation.id === reservationId
   );
@@ -118,8 +110,14 @@ export function cancelReservation(reservationId, requestDate, storage) {
     throw new ValidationError("Reservation not found");
   }
 
-  const request = new Date(`${requestDate}T00:00:00.000Z`);
-  const start = new Date(`${reservation.startDate}T00:00:00.000Z`);
+  const request = parseReservationDate(
+    requestDate,
+    "Cancellation request date is invalid"
+  );
+  const start = parseReservationDate(
+    reservation.startDate,
+    "Reservation start date is invalid"
+  );
   const fortyEightHours = 48 * 60 * 60 * 1000;
 
   if (start - request < fortyEightHours) {
@@ -132,11 +130,8 @@ export function cancelReservation(reservationId, requestDate, storage) {
     (currentReservation) => currentReservation.id !== reservationId
   );
 
-  try {
-    storage.setItem("reservations", JSON.stringify(filteredReservations));
-  } catch (e) {
-    throw new ServiceError("LocalStorage is unavailable", e);
-  }
+  saveReservations(storage, filteredReservations);
 
   return { ok: true };
 }
+
