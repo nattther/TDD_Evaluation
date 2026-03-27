@@ -99,3 +99,44 @@ function saveReservations(storage, reservations) {
     throw new ServiceError("LocalStorage is unavailable", e);
   }
 }
+
+export function cancelReservation(reservationId, requestDate, storage) {
+  let reservations;
+
+  try {
+    const raw = storage.getItem("reservations");
+    reservations = raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    throw new ServiceError("LocalStorage is unavailable", e);
+  }
+
+  const reservation = reservations.find(
+    (currentReservation) => currentReservation.id === reservationId
+  );
+
+  if (!reservation) {
+    throw new ValidationError("Reservation not found");
+  }
+
+  const request = new Date(`${requestDate}T00:00:00.000Z`);
+  const start = new Date(`${reservation.startDate}T00:00:00.000Z`);
+  const fortyEightHours = 48 * 60 * 60 * 1000;
+
+  if (start - request < fortyEightHours) {
+    throw new ValidationError(
+      "Cancellation is only allowed at least 48h before start date"
+    );
+  }
+
+  const filteredReservations = reservations.filter(
+    (currentReservation) => currentReservation.id !== reservationId
+  );
+
+  try {
+    storage.setItem("reservations", JSON.stringify(filteredReservations));
+  } catch (e) {
+    throw new ServiceError("LocalStorage is unavailable", e);
+  }
+
+  return { ok: true };
+}
