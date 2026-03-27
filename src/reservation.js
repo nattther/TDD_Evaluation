@@ -1,15 +1,14 @@
 import { ValidationError, ServiceError } from "./error.js";
 
 const RESERVATIONS_KEY = "reservations";
+const CANCELLATION_DELAY_IN_MS = 48 * 60 * 60 * 1000;
 
 export function createReservation(reservation, storage) {
   const safeReservation = validateReservation(reservation);
   const reservations = loadReservations(storage);
 
   ensureNoOverlap(reservations, safeReservation);
-
-  reservations.push(safeReservation);
-  saveReservations(storage, reservations);
+  saveReservations(storage, [...reservations, safeReservation]);
 
   return { ok: true };
 }
@@ -57,6 +56,19 @@ function parseReservationDate(value, errorMessage) {
   return date;
 }
 
+function getReservationRange(reservation) {
+  return {
+    startDate: parseReservationDate(
+      reservation.startDate,
+      "Reservation start date is invalid"
+    ),
+    endDate: parseReservationDate(
+      reservation.endDate,
+      "Reservation end date is invalid"
+    ),
+  };
+}
+
 function loadReservations(storage) {
   try {
     const raw = storage.getItem(RESERVATIONS_KEY);
@@ -67,29 +79,22 @@ function loadReservations(storage) {
 }
 
 function ensureNoOverlap(reservations, reservation) {
-  const startDate = parseReservationDate(
-    reservation.startDate,
-    "Reservation start date is invalid"
-  );
-  const endDate = parseReservationDate(
-    reservation.endDate,
-    "Reservation end date is invalid"
-  );
+  const reservationRange = getReservationRange(reservation);
 
   for (const existingReservation of reservations) {
-    const existingStartDate = parseReservationDate(
-      existingReservation.startDate,
-      "Reservation start date is invalid"
-    );
-    const existingEndDate = parseReservationDate(
-      existingReservation.endDate,
-      "Reservation end date is invalid"
-    );
+    const existingReservationRange = getReservationRange(existingReservation);
 
-    if (startDate < existingEndDate && existingStartDate < endDate) {
+    if (rangesOverlap(reservationRange, existingReservationRange)) {
       throw new ValidationError("Reservation overlaps");
     }
   }
+}
+
+function rangesOverlap(leftRange, rightRange) {
+  return (
+    leftRange.startDate < rightRange.endDate &&
+    rightRange.startDate < leftRange.endDate
+  );
 }
 
 function saveReservations(storage, reservations) {
@@ -102,35 +107,15 @@ function saveReservations(storage, reservations) {
 
 export function cancelReservation(reservationId, requestDate, storage) {
   const reservations = loadReservations(storage);
-  const reservation = reservations.find(
-    (currentReservation) => currentReservation.id === reservationId
-  );
-
-  if (!reservation) {
-    throw new ValidationError("Reservation not found");
-  }
+  const reservation = findReservationById(reservations, reservationId);
 
   const request = parseReservationDate(
     requestDate,
     "Cancellation request date is invalid"
   );
-  const start = parseReservationDate(
-    reservation.startDate,
-    "Reservation start date is invalid"
-  );
-  const fortyEightHours = 48 * 60 * 60 * 1000;
+  ensureCanCancelReservation(reservation, request);
 
-  if (start - request < fortyEightHours) {
-    throw new ValidationError(
-      "Cancellation is only allowed at least 48h before start date"
-    );
-  }
-
-  const filteredReservations = reservations.filter(
-    (currentReservation) => currentReservation.id !== reservationId
-  );
-
-  saveReservations(storage, filteredReservations);
+  saveReservations(storage, removeReservationById(reservations, reservationId));
 
   return { ok: true };
 }
@@ -139,16 +124,41 @@ export function findReservationsByDate(searchDate, storage) {
   const reservations = loadReservations(storage);
   const search = parseReservationDate(searchDate, "Search date is invalid");
 
-  return reservations.filter((reservation) => {
-    const start = parseReservationDate(
-      reservation.startDate,
-      "Reservation start date is invalid"
-    );
-    const end = parseReservationDate(
-      reservation.endDate,
-      "Reservation end date is invalid"
-    );
+  return reservations.filter((reservation) =>
+    isReservationActiveAt(reservation, search)
+  );
+}
 
-    return search >= start && search < end;
-  });
+function findReservationById(reservations, reservationId) {
+  const reservation = reservations.find(
+    (currentReservation) => currentReservation.id === reservationId
+  );
+
+  if (!reservation) {
+    throw new ValidationError("Reservation not found");
+  }
+
+  return reservation;
+}
+
+function ensureCanCancelReservation(reservation, requestDate) {
+  const { startDate } = getReservationRange(reservation);
+
+  if (startDate - requestDate < CANCELLATION_DELAY_IN_MS) {
+    throw new ValidationError(
+      "Cancellation is only allowed at least 48h before start date"
+    );
+  }
+}
+
+function removeReservationById(reservations, reservationId) {
+  return reservations.filter(
+    (currentReservation) => currentReservation.id !== reservationId
+  );
+}
+
+function isReservationActiveAt(reservation, searchDate) {
+  const { startDate, endDate } = getReservationRange(reservation);
+
+  return searchDate >= startDate && searchDate < endDate;
 }
