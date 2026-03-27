@@ -1,0 +1,16 @@
+{
+  "name": "tdd_evaluation",
+  "version": "1.0.0",
+  "description": "",
+  "license": "ISC",
+  "author": "nathan tournant",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
+  },
+  "devDependencies": {
+    "jest": "^30.3.0"
+  }
+}
+
