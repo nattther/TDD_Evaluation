@@ -136,20 +136,18 @@ export function cancelReservation(reservationId, requestDate, storage) {
 }
 
 export function findReservationsByDate(searchDate, storage) {
-  let reservations;
-
-  try {
-    const raw = storage.getItem("reservations");
-    reservations = raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    throw new ServiceError("LocalStorage is unavailable", e);
-  }
-
-  const search = new Date(`${searchDate}T00:00:00.000Z`);
+  const reservations = loadReservations(storage);
+  const search = parseReservationDate(searchDate, "Search date is invalid");
 
   return reservations.filter((reservation) => {
-    const start = new Date(`${reservation.startDate}T00:00:00.000Z`);
-    const end = new Date(`${reservation.endDate}T00:00:00.000Z`);
+    const start = parseReservationDate(
+      reservation.startDate,
+      "Reservation start date is invalid"
+    );
+    const end = parseReservationDate(
+      reservation.endDate,
+      "Reservation end date is invalid"
+    );
 
     return search >= start && search < end;
   });
